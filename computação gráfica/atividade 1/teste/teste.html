@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>✨ CATCH THE STAR ✨ – 2D Canvas Game</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: linear-gradient(145deg, #0b1725 0%, #1a2f40 100%);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-family: 'Segoe UI', 'Courier New', monospace;
+    }
+
+    .game-container {
+      background: #0f1c27;
+      padding: 20px 20px 25px;
+      border-radius: 40px;
+      box-shadow: 0 20px 30px rgba(0, 0, 0, 0.7), inset 0 0 0 2px #3e5f77;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    canvas {
+      display: block;
+      margin: 0 auto;
+      width: 800px;
+      height: 500px;
+      border-radius: 24px;
+      background: radial-gradient(circle at 20% 20%, #223b4e, #0e1a24);
+      box-shadow: inset 0 0 40px #00000066, 0 10px 10px rgba(0,0,0,0.5);
+      border: 3px solid #3c6e8c;
+      cursor: pointer;
+    }
+
+    .status-panel {
+      margin-top: 18px;
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding: 0 10px;
+    }
+
+    .score-box {
+      background: #162b38;
+      padding: 10px 28px;
+      border-radius: 60px;
+      box-shadow: inset 0 5px 5px rgba(0,0,0,0.3), 0 6px 0 #0b151c;
+      border-bottom: 2px solid #3d7b9e;
+      color: #f5e37a;
+      font-weight: bold;
+      font-size: 28px;
+      letter-spacing: 2px;
+      text-shadow: 0 3px 0 #7a4f0e;
+    }
+
+    button {
+      background: #eab33f;
+      border: none;
+      color: #0e1c26;
+      font-weight: bold;
+      font-size: 22px;
+      padding: 10px 28px;
+      border-radius: 50px;
+      box-shadow: 0 8px 0 #7a541e, 0 4px 8px black;
+      cursor: pointer;
+      transition: 0.07s;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      border: 1px solid #ffdd99;
+    }
+
+    button:hover {
+      background: #ffc857;
+      transform: translateY(2px);
+      box-shadow: 0 6px 0 #7a541e, 0 4px 8px black;
+    }
+
+    button:active {
+      transform: translateY(6px);
+      box-shadow: 0 2px 0 #7a541e, 0 4px 8px black;
+    }
+
+    .hint {
+      color: #9bc7e6;
+      margin-top: 12px;
+      font-size: 18px;
+      font-weight: 500;
+      text-shadow: 0 2px 3px black;
+      opacity: 0.9;
+    }
+
+    .hint i {
+      font-style: normal;
+      background: #1e3b4b;
+      padding: 4px 12px;
+      border-radius: 30px;
+      margin: 0 5px;
+    }
+  </style>
+</head>
+<body>
+<div class="game-container">
+  <canvas id="gameCanvas" width="800" height="500"></canvas>
+
+  <div class="status-panel">
+    <div class="score-box">⭐ <span id="scoreDisplay">0</span></div>
+    <button id="resetButton">⟳ New game</button>
+  </div>
+  <div class="hint">
+    <i>←↑↓→</i>  or  <i>WASD</i>  •  Move the golden basket  •  Catch the falling stars!
+  </div>
+</div>
+
+<script>
+  (function(){
+    "use strict";
+
+    // ----- CANVAS & CONTEXT -----
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreSpan = document.getElementById('scoreDisplay');
+
+    // ----- GAME DIMENSIONS -----
+    const W = 800;
+    const H = 500;
+    canvas.width = W;
+    canvas.height = H;
+
+    // ----- PLAYER (BASKET) -----
+    const PLAYER_WIDTH = 110;
+    const PLAYER_HEIGHT = 28;
+    const PLAYER_Y = H - 55;          // fixed vertical position
+    
+    let playerX = (W - PLAYER_WIDTH) * 0.5;
+    const PLAYER_SPEED = 8.2;
+
+    // ----- STAR PROPERTIES -----
+    const STAR_SIZE = 36;              // width & height (square hitbox, drawn as star)
+    const STAR_FALL_SPEED = 3.2;
+    const STAR_SPAWN_RATE = 28;        // frames between spawns (lower = more stars)
+    
+    let stars = [];
+    let frameCounter = 0;
+    
+    // ----- GAME STATE -----
+    let score = 0;
+    let gameActive = true;
+    let gameOver = false;      // true when a star hits the bottom
+    let winFlag = false;       // not used for "game over", just for visual (we keep it simple)
+    
+    // ----- INPUT HANDLING -----
+    const keys = {
+      ArrowLeft: false,
+      ArrowRight: false,
+      ArrowUp: false,
+      ArrowDown: false,
+      KeyA: false,
+      KeyD: false,
+      KeyW: false,
+      KeyS: false
+    };
+
+    // ----- HELPER: RESET GAME -----
+    function resetGame() {
+      score = 0;
+      gameActive = true;
+      gameOver = false;
+      stars = [];
+      playerX = (W - PLAYER_WIDTH) * 0.5;
+      frameCounter = 0;
+      updateScoreDisplay();
+    }
+
+    // ----- UPDATE HTML SCORE -----
+    function updateScoreDisplay() {
+      scoreSpan.textContent = score;
+    }
+
+    // ----- SPAWN A NEW STAR (at random X, top edge) -----
+    function spawnStar() {
+      // random x: ensure whole star stays within canvas
+      const maxX = W - STAR_SIZE;
+      const x = Math.max(0, Math.min(maxX, Math.random() * (W - STAR_SIZE)));
+      stars.push({
+        x: x,
+        y: -STAR_SIZE * 0.5,   // start slightly above canvas for smooth entry
+        width: STAR_SIZE,
+        height: STAR_SIZE,
+        speed: STAR_FALL_SPEED * (0.9 + Math.random() * 0.6) // tiny speed variation
+      });
+    }
+
+    // ----- UPDATE GAME (movement, collisions, star logic) -----
+    function update() {
+      if (!gameActive) return;
+
+      // ---- PLAYER MOVEMENT (with arrow keys + WASD) ----
+      let moveDelta = 0;
+      if (keys.ArrowLeft || keys.KeyA) moveDelta -= 1;
+      if (keys.ArrowRight || keys.KeyD) moveDelta += 1;
+      
+      if (moveDelta !== 0) {
+        playerX += moveDelta * PLAYER_SPEED;
+        // boundaries (keep basket fully inside canvas)
+        playerX = Math.max(0, Math.min(playerX, W - PLAYER_WIDTH));
+      }
+
+      // Optional: up/down do nothing for player, but we could use them? 
+      // We keep them bound but no effect — just for fun, ignore.
+
+      // ---- SPAWN NEW STARS (if game active) ----
+      frameCounter++;
+      if (frameCounter % STAR_SPAWN_RATE === 0) {
+        spawnStar();
+        // occasionally spawn an extra star for more challenge (20% chance)
+        if (Math.random() < 0.2) {
+          spawnStar();
+        }
+      }
+
+      // ---- UPDATE STARS: move & check collisions / game over ----
+      const playerRect = {
+        x: playerX,
+        y: PLAYER_Y,
+        w: PLAYER_WIDTH,
+        h: PLAYER_HEIGHT
+      };
+
+      // We'll iterate backwards because we might remove stars
+      for (let i = stars.length - 1; i >= 0; i--) {
+        const star = stars[i];
+        
+        // Move star downward
+        star.y += star.speed;
+
+        // ----- STAR VS PLAYER (catch) collision (AABB) -----
+        const starRect = {
+          x: star.x,
+          y: star.y,
+          w: STAR_SIZE,
+          h: STAR_SIZE
+        };
+
+        if (rectCollide(playerRect, starRect)) {
+          // CAUGHT! Increase score, remove star
+          score++;
+          updateScoreDisplay();
+          stars.splice(i, 1);
+          continue;
+        }
+
+        // ----- GAME OVER CONDITION: star reaches bottom (y + height >= canvas height) -----
+        if (star.y + STAR_SIZE >= H) {
+          // Star hit the bottom → GAME OVER
+          gameActive = false;
+          gameOver = true;
+          // we do NOT remove star immediately; keep it for game-over visual,
+          // but we break out of update to freeze everything.
+          // We'll still draw it in draw() with red effect.
+          // But to prevent multiple gameOvers, we just set flag and break loop.
+          // However, we want to keep stars for drawing, so we don't splice.
+          // Just set inactive and stop further updates (but this star will be visible).
+          // We'll break the for-loop and return early.
+          // But careful: if we break here, other stars won't be processed; that's fine.
+          // We'll just exit update.
+          // Mark game over and return.
+          gameActive = false;
+          gameOver = true;
+          return;  // freeze update, keep all stars as they are for drawing
+        }
+
+        // If star is far above canvas (y + height < 0) we could remove, but not necessary.
+        // Optional: remove if offscreen top (just in case)
+        if (star.y + STAR_SIZE < 0) {
+          stars.splice(i, 1);
+        }
+      }
+
+      // If after processing no game over, we also can check if any star went below? 
+      // The check above handles it. 
+    }
+
+    // ---- AABB collision detection ----
+    function rectCollide(r1, r2) {
+      return r1.x < r2.x + r2.w &&
+             r1.x + r1.w > r2.x &&
+             r1.y < r2.y + r2.h &&
+             r1.y + r1.h > r2.y;
+    }
+
+    // ----- DRAW EVERYTHING -----
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+      
+      // --- Draw decorative background grid / stars (ambient) ---
+      drawBackground();
+
+      // --- Draw falling stars (the targets) ---
+      stars.forEach(star => {
+        drawStar(star.x, star.y, STAR_SIZE);
+      });
+
+      // --- Draw player basket ---
+      drawBasket(playerX, PLAYER_Y, PLAYER_WIDTH, PLAYER_HEIGHT);
+
+      // --- If game over, draw overlay message ---
+      if (!gameActive && gameOver) {
+        ctx.save();
+        ctx.font = 'bold 44px "Segoe UI", "Courier New", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        
+        // semi-transparent backdrop
+        ctx.fillStyle = '#0a141ccc';
+        ctx.fillRect(0, 0, W, H);
+        
+        // glow
+        ctx.shadowColor = '#ffbb88';
+        ctx.shadowBlur = 20;
+        ctx.fillStyle = '#fcd4a8';
+        ctx.font = 'bold 48px "Segoe UI", "Courier New", monospace';
+        ctx.fillText('💫 GAME OVER 💫', W/2, H/2 - 20);
+        ctx.shadowBlur = 12;
+        ctx.font = '28px monospace';
+        ctx.fillStyle = '#ffecb3';
+        ctx.fillText('Click "New game" or press R', W/2, H/2 + 40);
+        ctx.restore();
+      } else if (!gameActive && !gameOver) {
+        // (not used, but just in case)
+      }
+
+      // --- Draw small UI hints (score already outside) ---
+      // Draw a subtle "active" indicator
+      if (gameActive) {
+        ctx.font = 'bold 16px "Segoe UI"';
+        ctx.fillStyle = '#bfd9f0';
+        ctx.shadowColor = '#00000080';
+        ctx.shadowBlur = 8;
+        ctx.fillText('⭐ catch them!', 20, 40);
+        ctx.shadowBlur = 0;
+      }
+    }
+
+    // ----- BACKGROUND (stars / nebula) -----
+    function drawBackground() {
+      // small twinkling dots
+      ctx.save();
+      for (let i=0; i<60; i++) {
+        if (i%2 === 0) continue; // lazy random, just some dots
+        const sx = (i*23)%W, sy = (i*17)%H;
+        ctx.fillStyle = `rgba(255,240,200,${0.5+Math.sin(Date.now()*0.001+i)*0.2})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1.5, 0, Math.PI*2);
+        ctx.fill();
+      }
+      
+      // ground hint
+      ctx.fillStyle = '#1b3f2e30';
+      ctx.fillRect(0, H-20, W, 20);
+      ctx.restore();
+    }
+
+    // ----- DRAW A GORGEOUS STAR (using path) -----
+    function drawStar(x, y, size) {
+      ctx.save();
+      
+      // outer glow
+      ctx.shadowColor = '#fde16d';
+      ctx.shadowBlur = 18;
+      
+      // star shape centered at (x + size/2, y + size/2)
+      const cx = x + size/2;
+      const cy = y + size/2;
+      const outerR = size * 0.48;
+      const innerR = size * 0.2;
+      const spikes = 5;
+      let rot = Math.PI / 2 * 3;  // point upward
+      const step = Math.PI / spikes;
+
+      ctx.beginPath();
+      for (let i = 0; i < spikes; i++) {
+        const px1 = cx + Math.cos(rot) * outerR;
+        const py1 = cy + Math.sin(rot) * outerR;
+        ctx.lineTo(px1, py1);
+        rot += step;
+        
+        const px2 = cx + Math.cos(rot) * innerR;
+        const py2 = cy + Math.sin(rot) * innerR;
+        ctx.lineTo(px2, py2);
+        rot += step;
+      }
+      ctx.closePath();
+      
+      // Gradient fill for star
+      const gradient = ctx.createRadialGradient(cx-4, cy-4, 2, cx, cy, outerR+4);
+      gradient.addColorStop(0, '#FFF7B0');
+      gradient.addColorStop(0.5, '#FADB52');
+      gradient.addColorStop(1, '#E09B00');
+      ctx.fillStyle = gradient;
+      ctx.fill();
+      
+      // shiny edge
+      ctx.shadowBlur = 22;
+      ctx.strokeStyle = '#FFE484';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      
+      // tiny sparkle
+      ctx.shadowBlur = 15;
+      ctx.beginPath();
+      ctx.arc(cx-2, cy-2, 3, 0, 2*Math.PI);
+      ctx.fillStyle = '#FFFDE7';
+      ctx.fill();
+      
+      ctx.restore();
+    }
+
+    // ----- DRAW THE BASKET (player) -----
+    function drawBasket(x, y, w, h) {
+      ctx.save();
+      ctx.shadowColor = '#b57f2b';
+      ctx.shadowBlur = 16;
+      ctx.shadowOffsetY = 3;
+      
+      // main basket body (wooden/metal look)
+      const gradient = ctx.createLinearGradient(x, y, x + w*0.3, y + h);
+      gradient.addColorStop(0, '#C49A3F');
+      gradient.addColorStop(0.7, '#8B6914');
+      ctx.fillStyle = gradient;
+      
+      // rounded basket
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 12);
+      ctx.fill();
+      
+      // basket rim
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = '#DEB56B';
+      ctx.beginPath();
+      ctx.roundRect(x-3, y-5, w+6, 10, 8);
+      ctx.fill();
+      
+      // inner highlight
+      ctx.shadowBlur = 6;
+      ctx.fillStyle = '#F3D48C';
+      ctx.beginPath();
+      ctx.roundRect(x+4, y+4, w-8, 6, 4);
+      ctx.fill();
+      
+      // little handle (golden arc)
+      ctx.shadowBlur = 12;
+      ctx.strokeStyle = '#E4B574';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(x + 10, y-2);
+      ctx.quadraticCurveTo(x + w/2, y-20, x + w-10, y-2);
+      ctx.stroke();
+      
+      // glow effect when active
+      if (gameActive) {
+        ctx.shadowColor = '#FFD966';
+        ctx.shadowBlur = 22;
+        ctx.strokeStyle = '#FFE28C';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.roundRect(x-1, y-1, w+2, h+2, 14);
+        ctx.stroke();
+      }
+      
+      ctx.restore();
+    }
+
+    // helper canvas rounding
+    CanvasRenderingContext2D.prototype.roundRect = function(x, y, w, h, r) {
+      if (w < 2 * r) r = w / 2;
+      if (h < 2 * r) r = h / 2;
+      this.moveTo(x + r, y);
+      this.lineTo(x + w - r, y);
+      this.quadraticCurveTo(x + w, y, x + w, y + r);
+      this.lineTo(x + w, y + h - r);
+      this.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      this.lineTo(x + r, y + h);
+      this.quadraticCurveTo(x, y + h, x, y + h - r);
+      this.lineTo(x, y + r);
+      this.quadraticCurveTo(x, y, x + r, y);
+      return this;
+    };
+
+    // ----- GAME LOOP -----
+    function gameLoop() {
+      if (gameActive) {
+        update();
+      }
+      draw();
+      requestAnimationFrame(gameLoop);
+    }
+
+    // ----- INPUT EVENT LISTENERS -----
+    function handleKeyDown(e) {
+      const code = e.code;
+      if (code in keys) {
+        keys[code] = true;
+        e.preventDefault();  // prevent scrolling
+      }
+      
+      // Allow 'R' key to reset anytime
+      if (code === 'KeyR') {
+        resetGame();
+        e.preventDefault();
+      }
+      
+      // Prevent arrow/WASD from moving page
+      if ([ "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", 
+            "KeyW", "KeyA", "KeyS", "KeyD" ].includes(code)) {
+        e.preventDefault();
+      }
+    }
+
+    function handleKeyUp(e) {
+      const code = e.code;
+      if (code in keys) {
+        keys[code] = false;
+        e.preventDefault();
+      }
+      if ([ "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", 
+            "KeyW", "KeyA", "KeyS", "KeyD" ].includes(code)) {
+        e.preventDefault();
+      }
+    }
+
+    // Prevent window moving on key hold
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+
+    // Reset button
+    document.getElementById('resetButton').addEventListener('click', () => {
+      resetGame();
+    });
+
+    // Also clicking on canvas focuses? not needed.
+    // For touch devices we don't implement full mobile, but keys work if keyboard exists.
+    
+    // Ensure canvas doesn't get selected weirdly
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    // Initialize game
+    resetGame();  // start fresh
+    
+    // Start the loop
+    gameLoop();
+
+    // Optional: handle window blur to reset keys? not critical.
+    window.addEventListener('blur', () => {
+      // release all keys to prevent stuck movement
+      for (let k in keys) keys[k] = false;
+    });
+
+  })();
+</script>
+</body>
+</html>
