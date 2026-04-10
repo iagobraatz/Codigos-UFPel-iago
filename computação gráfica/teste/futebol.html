@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>⚽ Futebol 2D - Soccer</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            min-height: 100vh;
+            background: linear-gradient(135deg, #1a472a, #2d5a3f);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Segoe UI', Arial, sans-serif;
+        }
+        .game-container {
+            background: #0d3b1f;
+            padding: 20px;
+            border-radius: 30px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+            border: 4px solid #c9a84c;
+        }
+        canvas {
+            display: block;
+            margin: 0 auto;
+            border-radius: 16px;
+            box-shadow: inset 0 0 20px #00000055, 0 10px 10px rgba(0,0,0,0.3);
+            background: #1f7a3d;
+            cursor: none;
+            touch-action: none;  /* Previne scroll no mobile */
+        }
+        .scoreboard {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin: 15px 10px 5px 10px;
+            color: white;
+            text-shadow: 3px 3px 0 #1a3b2a;
+            font-weight: bold;
+            font-size: 28px;
+        }
+        .team {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        .badge {
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            box-shadow: 0 4px 0 #00000055;
+        }
+        .badge.red { background: #e74c3c; border: 2px solid #ffaaaa; }
+        .badge.blue { background: #3498db; border: 2px solid #aad0ff; }
+        .score {
+            font-size: 42px;
+            min-width: 60px;
+            text-align: center;
+            background: #1e5631;
+            padding: 5px 15px;
+            border-radius: 50px;
+            border: 2px solid #e4c580;
+            color: #f9f3d9;
+        }
+        button {
+            background: #e4c580;
+            border: none;
+            color: #1e3b23;
+            font-weight: bold;
+            font-size: 18px;
+            padding: 8px 24px;
+            border-radius: 40px;
+            cursor: pointer;
+            box-shadow: 0 6px 0 #8b6f32;
+            border: 2px solid #ffecb3;
+            transition: 0.05s linear;
+            margin-top: 5px;
+            letter-spacing: 1px;
+        }
+        button:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 #8b6f32;
+        }
+        .controls {
+            color: #c7e9c0;
+            text-align: center;
+            margin: 10px 0 5px;
+            font-size: 15px;
+            font-weight: 500;
+        }
+        .controls span {
+            background: #2a5a3b;
+            padding: 4px 12px;
+            border-radius: 30px;
+            margin: 0 5px;
+            border: 1px solid #b8a45e;
+        }
+        .status {
+            color: #ffd966;
+            text-align: center;
+            min-height: 28px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+<div class="game-container">
+    <div class="scoreboard">
+        <div class="team">
+            <div class="badge red"></div>
+            <span>VOCÊ</span>
+        </div>
+        <div class="score" id="scoreDisplay">0 - 0</div>
+        <div class="team">
+            <span>CPU</span>
+            <div class="badge blue"></div>
+        </div>
+    </div>
+    
+    <canvas id="soccerCanvas" width="800" height="500"></canvas>
+    
+    <div style="display: flex; justify-content: center;">
+        <button id="resetButton">⚽ NOVO JOGO</button>
+    </div>
+    
+    <div class="controls">
+        <span>🖱️ MOVA O MOUSE</span> 
+        <span>👆 TOQUE / ARRASTE</span>
+        <span>⚡ SEU JOGADOR VERMELHO</span>
+    </div>
+    <div class="status" id="gameStatus">⚽ MARQUE GOLS! ⚽</div>
+</div>
+
+<script>
+    (function(){
+        "use strict";
+
+        // ----- CANVAS E CONTEXTO -----
+        const canvas = document.getElementById('soccerCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const gameStatus = document.getElementById('gameStatus');
+
+        // ----- DIMENSÕES FIXAS -----
+        const W = 800, H = 500;
+        canvas.width = W; canvas.height = H;
+
+        // ----- PARÂMETROS DO CAMPO -----
+        const GOAL_WIDTH = 100;
+        const GOAL_HEIGHT = 140;     // altura da área do gol (a goleira é um retângulo)
+        const GOAL_Y = (H - GOAL_HEIGHT) / 2;
+        
+        // Gols: esquerda (CPU defende) e direita (jogador defende)
+        const GOAL_LEFT = { x: 0, y: GOAL_Y, w: 12, h: GOAL_HEIGHT };
+        const GOAL_RIGHT = { x: W - 12, y: GOAL_Y, w: 12, h: GOAL_HEIGHT };
+
+        // ----- JOGADORES E BOLA -----
+        // Jogador humano (vermelho) – controlado pelo mouse/toque
+        const player = {
+            x: 650, y: H/2,
+            r: 18,          // raio
+            speed: 7,
+            color: '#e74c3c',
+            darkColor: '#b03a2a'
+        };
+
+        // CPU (azul) – goleiro / defensor
+        const cpu = {
+            x: 150, y: H/2,
+            r: 18,
+            speed: 3.8,
+            color: '#3498db',
+            darkColor: '#1f618d'
+        };
+
+        // Bola
+        const ball = {
+            x: W/2, y: H/2,
+            r: 12,
+            vx: 0, vy: 0,
+            friction: 0.985,
+            color: '#f1f1f1',
+            pattern: true   // desenhar padrão de futebol
+        };
+
+        // Placar
+        let scorePlayer = 0;
+        let scoreCPU = 0;
+        
+        // Controle de gol (evitar múltiplos gols no mesmo lance)
+        let goalScored = false;
+        let gameActive = true;
+        let winnerMessage = '';
+
+        // Mouse/touch tracking
+        let mouseX = player.x, mouseY = player.y;
+        let mouseInside = true;
+
+        // ----- INICIALIZAÇÃO / RESET (mantém placar opcional)-----
+        function resetPositions() {
+            // Posiciona jogadores e bola
+            player.x = 650;
+            player.y = H/2;
+            cpu.x = 150;
+            cpu.y = H/2;
+            ball.x = W/2;
+            ball.y = H/2;
+            ball.vx = 0;
+            ball.vy = 0;
+            
+            goalScored = false;
+            gameActive = true;
+            winnerMessage = '';
+            gameStatus.textContent = '⚽ JOGO EM ANDAMENTO ⚽';
+            gameStatus.style.color = '#ffd966';
+            
+            // Garante mouse tracking alinhado
+            mouseX = player.x;
+            mouseY = player.y;
+        }
+
+        function fullReset() {
+            scorePlayer = 0;
+            scoreCPU = 0;
+            updateScoreDisplay();
+            resetPositions();
+        }
+
+        function updateScoreDisplay() {
+            scoreDisplay.textContent = `${scorePlayer} - ${scoreCPU}`;
+        }
+
+        // ----- VERIFICAÇÃO DE GOL -----
+        function checkGoal() {
+            if (!gameActive) return false;
+            if (goalScored) return false;
+
+            let goal = false;
+            let scorer = '';
+
+            // Gol no lado esquerdo (CPU sofre) => jogador marca
+            if (ball.x - ball.r <= GOAL_LEFT.x + GOAL_LEFT.w && 
+                ball.y + ball.r > GOAL_LEFT.y && 
+                ball.y - ball.r < GOAL_LEFT.y + GOAL_LEFT.h) {
+                goal = true;
+                scorer = 'player';
+            }
+            // Gol no lado direito (jogador sofre) => CPU marca
+            else if (ball.x + ball.r >= GOAL_RIGHT.x && 
+                     ball.y + ball.r > GOAL_RIGHT.y && 
+                     ball.y - ball.r < GOAL_RIGHT.y + GOAL_RIGHT.h) {
+                goal = true;
+                scorer = 'cpu';
+            }
+
+            if (goal) {
+                goalScored = true;
+                gameActive = false;
+                
+                if (scorer === 'player') {
+                    scorePlayer++;
+                    gameStatus.textContent = '🔥 GOL DO VERMELHO! 🔥';
+                    gameStatus.style.color = '#ff9f7f';
+                } else {
+                    scoreCPU++;
+                    gameStatus.textContent = '💧 GOL DA CPU! 💧';
+                    gameStatus.style.color = '#9fc5ff';
+                }
+                
+                updateScoreDisplay();
+                
+                // Verifica vitória (opcional: 5 gols)
+                if (scorePlayer >= 5) {
+                    winnerMessage = '🏆 VOCÊ VENCEU! 🏆';
+                    gameStatus.textContent = winnerMessage;
+                    gameActive = false;
+                } else if (scoreCPU >= 5) {
+                    winnerMessage = '🤖 CPU VENCEU... 🤖';
+                    gameStatus.textContent = winnerMessage;
+                    gameActive = false;
+                }
+                
+                // Se não houver vencedor, após gol reseta posições para continuar
+                if (scorePlayer < 5 && scoreCPU < 5) {
+                    // Aguarda um pouquinho e reseta (mas não reseta placar)
+                    setTimeout(() => {
+                        if (!gameActive) {
+                            resetPositions();
+                            gameActive = true;
+                            gameStatus.textContent = '⚽ CONTINUA! ⚽';
+                        }
+                    }, 1200);
+                }
+                return true;
+            }
+            return false;
+        }
+
+        // ----- FÍSICA E COLISÕES -----
+        function handleCollisions() {
+            // Limites do campo (paredes superior/inferior)
+            if (ball.y - ball.r < 0) {
+                ball.y = ball.r;
+                ball.vy = -ball.vy * 0.7;
+            }
+            if (ball.y + ball.r > H) {
+                ball.y = H - ball.r;
+                ball.vy = -ball.vy * 0.7;
+            }
+
+            // Paredes laterais (mas permitindo gol)
+            if (ball.x - ball.r < 0 && !goalScored) {
+                // se não for gol, quica
+                if (!(ball.y + ball.r > GOAL_LEFT.y && ball.y - ball.r < GOAL_LEFT.y + GOAL_LEFT.h)) {
+                    ball.x = ball.r;
+                    ball.vx = -ball.vx * 0.7;
+                }
+            }
+            if (ball.x + ball.r > W && !goalScored) {
+                if (!(ball.y + ball.r > GOAL_RIGHT.y && ball.y - ball.r < GOAL_RIGHT.y + GOAL_RIGHT.h)) {
+                    ball.x = W - ball.r;
+                    ball.vx = -ball.vx * 0.7;
+                }
+            }
+
+            // Colisão jogador-bola
+            const dxPlayer = ball.x - player.x;
+            const dyPlayer = ball.y - player.y;
+            const distPlayer = Math.sqrt(dxPlayer*dxPlayer + dyPlayer*dyPlayer);
+            const minDistPlayer = ball.r + player.r;
+            
+            if (distPlayer < minDistPlayer) {
+                const angle = Math.atan2(dyPlayer, dxPlayer);
+                const overlap = minDistPlayer - distPlayer;
+                ball.x += Math.cos(angle) * overlap;
+                ball.y += Math.sin(angle) * overlap;
+                
+                // Força do chute (depende da velocidade relativa)
+                const relVelX = ball.vx - (mouseX - player.x) * 0.5; // influência movimento
+                const relVelY = ball.vy - (mouseY - player.y) * 0.5;
+                const speed = Math.sqrt(relVelX*relVelX + relVelY*relVelY);
+                
+                const impulse = 0.8 + Math.min(speed * 0.3, 2.5);
+                ball.vx += Math.cos(angle) * impulse * 1.8;
+                ball.vy += Math.sin(angle) * impulse * 1.8;
+                
+                // Limite de velocidade
+                const maxSpeed = 12;
+                const sp = Math.sqrt(ball.vx*ball.vx + ball.vy*ball.vy);
+                if (sp > maxSpeed) {
+                    ball.vx *= maxSpeed/sp;
+                    ball.vy *= maxSpeed/sp;
+                }
+            }
+
+            // Colisão CPU-bola
+            const dxCpu = ball.x - cpu.x;
+            const dyCpu = ball.y - cpu.y;
+            const distCpu = Math.sqrt(dxCpu*dxCpu + dyCpu*dyCpu);
+            const minDistCpu = ball.r + cpu.r;
+            
+            if (distCpu < minDistCpu) {
+                const angle = Math.atan2(dyCpu, dxCpu);
+                const overlap = minDistCpu - distCpu;
+                ball.x += Math.cos(angle) * overlap;
+                ball.y += Math.sin(angle) * overlap;
+                
+                // CPU chuta com força moderada
+                ball.vx += Math.cos(angle) * 1.4;
+                ball.vy += Math.sin(angle) * 1.4;
+                
+                const maxSpeedCPU = 9;
+                const sp = Math.sqrt(ball.vx*ball.vx + ball.vy*ball.vy);
+                if (sp > maxSpeedCPU) {
+                    ball.vx *= maxSpeedCPU/sp;
+                    ball.vy *= maxSpeedCPU/sp;
+                }
+            }
+
+            // Colisão entre jogadores (empurra)
+            const dxPlayCpu = player.x - cpu.x;
+            const dyPlayCpu = player.y - cpu.y;
+            const distPC = Math.sqrt(dxPlayCpu*dxPlayCpu + dyPlayCpu*dyPlayCpu);
+            const minDistPC = player.r + cpu.r;
+            if (distPC < minDistPC) {
+                const angle = Math.atan2(dyPlayCpu, dxPlayCpu);
+                const overlap = minDistPC - distPC;
+                const pushX = Math.cos(angle) * overlap * 0.5;
+                const pushY = Math.sin(angle) * overlap * 0.5;
+                player.x += pushX;
+                player.y += pushY;
+                cpu.x -= pushX;
+                cpu.y -= pushY;
+            }
+        }
+
+        // ----- IA DA CPU (simples, mas eficaz) -----
+        function updateCPU() {
+            if (!gameActive) return;
+            
+            // Previsão simples: move em direção à bola, mas com defesa do gol
+            let targetX = ball.x;
+            let targetY = ball.y;
+            
+            // Se a bola está vindo em direção ao gol da CPU, tenta interceptar
+            // Mas limita a área de atuação para não abandonar o gol
+            const cpuDefendX = 180; // posição base defensiva
+            
+            if (ball.x < 300) {
+                // Defende mais perto do gol
+                targetX = Math.min(ball.x + 20, 220);
+            } else {
+                // Pressiona um pouco, mas não avança demais
+                targetX = Math.min(ball.x - 30, 350);
+            }
+            
+            // Restrição vertical: não sai muito da área do gol quando a bola está longe
+            if (ball.x > 400) {
+                targetY = Math.min(Math.max(ball.y, GOAL_Y + 30), GOAL_Y + GOAL_HEIGHT - 30);
+            } else {
+                targetY = ball.y;
+            }
+            
+            // Suaviza movimento
+            const dx = targetX - cpu.x;
+            const dy = targetY - cpu.y;
+            const dist = Math.sqrt(dx*dx + dy*dy);
+            
+            if (dist > 1) {
+                const move = Math.min(cpu.speed, dist);
+                cpu.x += (dx / dist) * move;
+                cpu.y += (dy / dist) * move;
+            }
+            
+            // Limita CPU dentro do campo
+            cpu.x = Math.max(cpu.r + 10, Math.min(W/2 + 50, cpu.x));
+            cpu.y = Math.max(cpu.r + 5, Math.min(H - cpu.r - 5, cpu.y));
+            
+            // Não pode entrar dentro do gol adversário, nem do próprio (área)
+            if (cpu.x < 60) cpu.x = 60;
+        }
+
+        // ----- ATUALIZAÇÃO DO JOGADOR (MOUSE) -----
+        function updatePlayer() {
+            if (!gameActive) return;
+            
+            // Move suavemente para posição do mouse
+            const dx = mouseX - player.x;
+            const dy = mouseY - player.y;
+            const dist = Math.sqrt(dx*dx + dy*dy);
+            
+            if (dist > 1) {
+                const move = Math.min(player.speed, dist);
+                player.x += (dx / dist) * move;
+                player.y += (dy / dist) * move;
+            }
+            
+            // Limites do campo (jogador não pode entrar no gol adversário?)
+            player.x = Math.max(player.r + 10, Math.min(W - player.r - 10, player.x));
+            player.y = Math.max(player.r + 5, Math.min(H - player.r - 5, player.y));
+            
+            // Evita que fique dentro da área do gol direito (defende)
+            if (player.x > W - 60) player.x = W - 60;
+            // Evita ultrapassar muito para esquerda
+            if (player.x < 280) player.x = 280;
+        }
+
+        // ----- ATUALIZAÇÃO DA BOLA (FÍSICA) -----
+        function updateBall() {
+            if (!gameActive) return;
+            
+            ball.vx *= ball.friction;
+            ball.vy *= ball.friction;
+            
+            ball.x += ball.vx;
+            ball.y += ball.vy;
+            
+            // Pequena resistência extra se muito lenta
+            if (Math.abs(ball.vx) < 0.05) ball.vx = 0;
+            if (Math.abs(ball.vy) < 0.05) ball.vy = 0;
+        }
+
+        // ----- LOOP PRINCIPAL -----
+        function gameLoop() {
+            if (gameActive) {
+                updatePlayer();
+                updateCPU();
+                updateBall();
+                handleCollisions();
+                checkGoal();
+            }
+            
+            drawField();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // ----- DESENHO DO CAMPO E ELEMENTOS -----
+        function drawField() {
+            ctx.clearRect(0, 0, W, H);
+            
+            // Gramado com textura simples
+            const grad = ctx.createLinearGradient(0, 0, W, H);
+            grad.addColorStop(0, '#1e7a3d');
+            grad.addColorStop(1, '#2a9e4b');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, W, H);
+            
+            // Linhas do campo
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = '#f8f8f8';
+            ctx.setLineDash([]);
+            
+            // Retângulo externo
+            ctx.strokeRect(8, 8, W-16, H-16);
+            
+            // Linha do meio campo
+            ctx.beginPath();
+            ctx.moveTo(W/2, 8);
+            ctx.lineTo(W/2, H-8);
+            ctx.stroke();
+            
+            // Círculo central
+            ctx.beginPath();
+            ctx.arc(W/2, H/2, 60, 0, 2*Math.PI);
+            ctx.stroke();
+            
+            // Áreas (grande área)
+            ctx.strokeStyle = '#ddd';
+            ctx.lineWidth = 2.5;
+            // Esquerda
+            ctx.strokeRect(12, GOAL_Y-10, 100, GOAL_HEIGHT+20);
+            // Direita
+            ctx.strokeRect(W-112, GOAL_Y-10, 100, GOAL_HEIGHT+20);
+            
+            // Pequena área / gol visual
+            ctx.fillStyle = '#d4c9a6';
+            ctx.globalAlpha = 0.3;
+            ctx.fillRect(GOAL_LEFT.x, GOAL_LEFT.y, GOAL_LEFT.w, GOAL_LEFT.h);
+            ctx.fillRect(GOAL_RIGHT.x, GOAL_RIGHT.y, GOAL_RIGHT.w, GOAL_RIGHT.h);
+            ctx.globalAlpha = 1.0;
+            
+            // Traves
+            ctx.lineWidth = 6;
+            ctx.strokeStyle = '#c9b37a';
+            ctx.strokeRect(GOAL_LEFT.x, GOAL_LEFT.y, GOAL_LEFT.w, GOAL_LEFT.h);
+            ctx.strokeRect(GOAL_RIGHT.x, GOAL_RIGHT.y, GOAL_RIGHT.w, GOAL_RIGHT.h);
+            
+            // Rede (desenho simples)
+            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = '#aabbcc';
+            for (let i=0; i<6; i++) {
+                let offset = i*12;
+                ctx.beginPath();
+                ctx.moveTo(GOAL_LEFT.x+2, GOAL_LEFT.y+10+offset);
+                ctx.lineTo(GOAL_LEFT.x+18, GOAL_LEFT.y+18+offset);
+                ctx.stroke();
+                
+                ctx.beginPath();
+                ctx.moveTo(GOAL_RIGHT.x+GOAL_RIGHT.w-2, GOAL_RIGHT.y+10+offset);
+                ctx.lineTo(GOAL_RIGHT.x+GOAL_RIGHT.w-18, GOAL_RIGHT.y+18+offset);
+                ctx.stroke();
+            }
+            
+            // ----- BOLA (com padrão) -----
+            ctx.shadowColor = '#00000055';
+            ctx.shadowBlur = 8;
+            // Bola
+            ctx.beginPath();
+            ctx.arc(ball.x, ball.y, ball.r, 0, 2*Math.PI);
+            ctx.fillStyle = '#f5f5f5';
+            ctx.fill();
+            ctx.strokeStyle = '#222';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            
+            // Detalhes da bola
+            ctx.beginPath();
+            ctx.arc(ball.x, ball.y, ball.r-2, 0, Math.PI*2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+            ctx.fillStyle = '#1a1a1a';
+            ctx.beginPath();
+            ctx.arc(ball.x-4, ball.y-3, 3, 0, Math.PI*2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(ball.x+5, ball.y+2, 3, 0, Math.PI*2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(ball.x-2, ball.y+6, 2.5, 0, Math.PI*2);
+            ctx.fill();
+            
+            ctx.shadowBlur = 0;
+            ctx.shadowColor = 'transparent';
+            
+            // ----- JOGADOR CPU (AZUL) -----
+            ctx.shadowBlur = 12;
+            ctx.shadowColor = '#1a3b4e';
+            ctx.beginPath();
+            ctx.arc(cpu.x, cpu.y, cpu.r, 0, 2*Math.PI);
+            ctx.fillStyle = cpu.color;
+            ctx.fill();
+            ctx.strokeStyle = '#1f4a6b';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            // Número
+            ctx.font = 'bold 18px "Segoe UI"';
+            ctx.fillStyle = 'white';
+            ctx.shadowBlur = 6;
+            ctx.fillText('🤖', cpu.x-15, cpu.y+8);
+            
+            // ----- JOGADOR (VERMELHO) -----
+            ctx.shadowColor = '#6b1a1a';
+            ctx.beginPath();
+            ctx.arc(player.x, player.y, player.r, 0, 2*Math.PI);
+            ctx.fillStyle = player.color;
+            ctx.fill();
+            ctx.strokeStyle = '#a03220';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            ctx.fillStyle = 'white';
+            ctx.font = 'bold 20px "Segoe UI"';
+            ctx.fillText('👤', player.x-14, player.y+9);
+            ctx.shadowBlur = 0;
+            
+            // Indicador do mouse (toque)
+            if (mouseInside) {
+                ctx.beginPath();
+                ctx.arc(mouseX, mouseY, 6, 0, 2*Math.PI);
+                ctx.fillStyle = '#ffffff80';
+                ctx.fill();
+                ctx.strokeStyle = '#222';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+        }
+
+        // ----- EVENTOS DE MOUSE E TOQUE -----
+        function handleMouseMove(e) {
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+            
+            let clientX, clientY;
+            if (e.touches) {
+                clientX = e.touches[0].clientX;
+                clientY = e.touches[0].clientY;
+                e.preventDefault();
+            } else {
+                clientX = e.clientX;
+                clientY = e.clientY;
+            }
+            
+            // Calcula coordenadas dentro do canvas
+            let canvasX = (clientX - rect.left) * scaleX;
+            let canvasY = (clientY - rect.top) * scaleY;
+            
+            canvasX = Math.min(W, Math.max(0, canvasX));
+            canvasY = Math.min(H, Math.max(0, canvasY));
+            
+            mouseX = canvasX;
+            mouseY = canvasY;
+            mouseInside = true;
+        }
+
+        function handleMouseLeave() {
+            mouseInside = false;
+        }
+
+        function handleMouseEnter() {
+            mouseInside = true;
+        }
+
+        // Previne comportamento padrão de arraste
+        function preventTouchDefaults(e) {
+            if (e.cancelable) e.preventDefault();
+        }
+
+        // ----- CONFIGURAÇÃO DOS LISTENERS -----
+        function bindEvents() {
+            canvas.addEventListener('mousemove', handleMouseMove);
+            canvas.addEventListener('mouseleave', handleMouseLeave);
+            canvas.addEventListener('mouseenter', handleMouseEnter);
+            
+            // Touch events
+            canvas.addEventListener('touchstart', (e) => {
+                preventTouchDefaults(e);
+                handleMouseMove(e);
+            }, {passive: false});
+            
+            canvas.addEventListener('touchmove', (e) => {
+                preventTouchDefaults(e);
+                handleMouseMove(e);
+            }, {passive: false});
+            
+            canvas.addEventListener('touchend', (e) => {
+                preventTouchDefaults(e);
+                mouseInside = false;
+            });
+            
+            document.addEventListener('touchstart', preventTouchDefaults, {passive: false});
+            document.addEventListener('touchmove', preventTouchDefaults, {passive: false});
+        }
+
+        // Reset via botão
+        document.getElementById('resetButton').addEventListener('click', () => {
+            fullReset();
+            gameStatus.textContent = '⚽ NOVA PARTIDA! ⚽';
+        });
+
+        // Inicialização
+        function init() {
+            fullReset();
+            bindEvents();
+            gameLoop();
+        }
+
+        init();
+    })();
+</script>
+</body>
+</html>
