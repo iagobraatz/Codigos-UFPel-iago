@@ -88,15 +88,14 @@ int main() {
     vector<string> resultado = trie.buscar_por_prefixo(prefixo);
 
     cout << "Resultado:\n";
-    cout << "" << prefixo << '\n';
 
-    if (resultado.empty()) {
-        cout << "Lista vazia\n";
-    } else {
-        for (const string& s : resultado) {
-            cout << s << '\n';
-        }
+if (resultado.empty()) {
+    cout << "Lista vazia\n";
+} else {
+    cout << prefixo << '\n';
+    for (const string& s : resultado) {
+        cout << s << '\n';
     }
-
-    return 0;
 }
+
+return 0;
