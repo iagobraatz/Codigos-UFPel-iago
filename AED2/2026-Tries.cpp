@@ -89,13 +89,14 @@ int main() {
 
     cout << "Resultado:\n";
 
-if (resultado.empty()) {
-    cout << "Lista vazia\n";
-} else {
-    cout << prefixo << '\n';
-    for (const string& s : resultado) {
-        cout << s << '\n';
+    if (resultado.empty()) {
+        cout << "Lista vazia\n";
+    } else {
+        cout << "Prefixo: " << prefixo << '\n';
+        for (const string& s : resultado) {
+            cout << s << '\n';
+        }
     }
-}
 
-return 0;
+    return 0;
+}
