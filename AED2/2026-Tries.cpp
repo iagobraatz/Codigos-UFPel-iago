@@ -69,16 +69,33 @@ public:
 
 int main() {
     Trie trie;
-    trie.inserir("mar");
-    trie.inserir("maré");
-    trie.inserir("maravilha");
-    trie.inserir("maria");
-    trie.inserir("mesa");
 
-    vector<string> palavras = trie.buscar_por_prefixo("mar");
+    int n;
+    cout << "Digite a quantidade de palavras: ";
+    cin >> n;
 
-    for (const string& palavra : palavras) {
-        cout << palavra << '\n';
+    cout << "Digite as palavras da Trie:\n";
+    string palavra;
+    for (int i = 0; i < n; i++) {
+        cin >> palavra;
+        trie.inserir(palavra);
+    }
+
+    string prefixo;
+    cout << "Digite o prefixo: ";
+    cin >> prefixo;
+
+    vector<string> resultado = trie.buscar_por_prefixo(prefixo);
+
+    cout << "Resultado:\n";
+    cout << "" << prefixo << '\n';
+
+    if (resultado.empty()) {
+        cout << "Lista vazia\n";
+    } else {
+        for (const string& s : resultado) {
+            cout << s << '\n';
+        }
     }
 
     return 0;
