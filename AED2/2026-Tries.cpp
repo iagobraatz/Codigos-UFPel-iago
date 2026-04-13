@@ -92,7 +92,7 @@ int main() {
     if (resultado.empty()) {
         cout << "Lista vazia\n";
     } else {
-        cout << "Prefixo: " << prefixo << '\n';
+        cout << "" << prefixo << '\n';
         for (const string& s : resultado) {
             cout << s << '\n';
         }
