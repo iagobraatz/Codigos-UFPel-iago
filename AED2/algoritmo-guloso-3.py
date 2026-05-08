@@ -16,7 +16,7 @@ def escalonamento_tarefas(tarefas):
                 lucro_total += lucro
                 break
 
-    return agenda, lucro_total
+    return agenda, lucro_total 
 
 
 # entrada
